@@ -1000,10 +1000,10 @@ pub fn theme_surface_shapes(ctx: &egui::Context, rect: Rect, rounding: f32, surf
     theme_overlay_shapes(ctx, rect, rounding, overlay_color(t, surface), t)
 }
 
-/// A surface over the see-through window: its colour, letting part of the
-/// backdrop through. The frame lets the most through, the chat less (for
-/// reading). At the default transparency (50 %) the frame is half solid, the
-/// chat 72 % and panels 60 %; the macOS card's setting scales all three.
+/// A surface over a backdrop (the macOS system material or Crimson's native
+/// gradient/local wallpaper): its colour, letting part of the image show through. The frame
+/// lets the most through, the chat less (for reading). The macOS card's
+/// transparency setting scales these surfaces; Crimson uses its own fixed mix.
 fn glass_color(t: &crate::style::Theme, s: Surface) -> Color32 {
     let clear = t.glass_clear;
     match s {

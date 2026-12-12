@@ -34,7 +34,7 @@ impl Plugin for MessageLogger {
             description: "Keeps deleted messages visible (in red) and logs the edit history of messages.",
             authors: &["RustCord"],
             vencord_equivalent: Some("MessageLogger"),
-            default_enabled: true,
+            default_enabled: false,
         }
     }
 
@@ -112,6 +112,12 @@ mod tests {
 
     fn settings() -> PluginSettings {
         PluginSettings::new(MessageLogger.settings(), Default::default())
+    }
+
+    #[test]
+    fn message_history_is_opt_in_by_default() {
+        assert!(!MessageLogger.meta().default_enabled);
+        assert!(crate::Rencord::load(None).enabled("MessageLogger").is_none());
     }
 
     #[test]

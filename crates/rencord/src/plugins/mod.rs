@@ -76,3 +76,45 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(NoPendingCount),
     ]
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn built_in_plugin_ids_are_unique() {
+        let plugins = builtin();
+        let mut ids = HashSet::new();
+        for plugin in plugins {
+            let meta = plugin.meta();
+            assert!(ids.insert(meta.id), "duplicate built-in plugin id: {}", meta.id);
+        }
+    }
+
+    #[test]
+    fn commonly_used_vencord_plugins_have_native_ports() {
+        let equivalents: HashSet<&'static str> = builtin()
+            .into_iter()
+            .filter_map(|plugin| plugin.meta().vencord_equivalent)
+            .collect();
+
+        for id in [
+            "BetterFolders",
+            "ClearURLs",
+            "MessageLogger",
+            "MessageSelect",
+            "NoPendingCount",
+            "NoReplyMention",
+            "ReadAllNotificationsButton",
+            "ShowMeYourName",
+            "SilentTyping",
+            "TypingIndicator",
+            "CallTimer",
+            "Translate",
+        ] {
+            assert!(equivalents.contains(id), "missing native Vencord port: {id}");
+        }
+    }
+}

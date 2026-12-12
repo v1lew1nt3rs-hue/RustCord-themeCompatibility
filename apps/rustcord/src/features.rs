@@ -495,6 +495,12 @@ pub struct LocalPrefs {
     /// The whole-UI theme (Settings → Appearance → UI Themes): Classic is
     /// Discord's own look.
     pub ui_theme: crate::ui::ui_theme::UiTheme,
+    /// An optional local wallpaper used by the Crimson UI theme.
+    #[serde(alias = "chillax_wallpaper")]
+    pub crimson_wallpaper: Option<String>,
+    /// Black overlay on the Crimson wallpaper, in percent (0–80).
+    #[serde(alias = "chillax_wallpaper_dim")]
+    pub crimson_wallpaper_dim: f32,
     /// How see-through the macOS UI theme's window is, 0 (solid) to 100 %.
     pub glass_transparency: f32,
     /// The macOS UI theme's window stays see-through while another window
@@ -656,6 +662,8 @@ impl Default for LocalPrefs {
             theme_follow_device: false,
             theme_dark: String::new(),
             ui_theme: Default::default(),
+            crimson_wallpaper: None,
+            crimson_wallpaper_dim: 28.0,
             glass_transparency: crate::ui::ui_theme::TRANSPARENCY,
             glass_unfocused: false,
             sync_theme: true,
@@ -1880,6 +1888,31 @@ mod tests {
         assert_eq!(merge_changed(Some(json!({ "zoom": 1.5 })), None, &now), now);
         // A field the file doesn't have yet (a newer RustCord's) is added.
         assert_eq!(merge_changed(Some(json!({ "zoom": 1.5 })), Some(&now), &now), json!({ "zoom": 1.5, "time_format": 2 }));
+    }
+
+    #[test]
+    fn crimson_wallpaper_preferences_default_and_roundtrip() {
+        // Preferences from the first draft used the internal "chillax" key
+        // and the old wallpaper field names; keep migrating them cleanly.
+        let old: super::LocalPrefs = serde_json::from_str(
+            r#"{"ui_theme":"chillax","chillax_wallpaper":"C:\\Legacy\\wall.png","chillax_wallpaper_dim":36.0}"#,
+        )
+        .unwrap();
+        assert_eq!(old.ui_theme, crate::ui::ui_theme::UiTheme::Crimson);
+        assert_eq!(old.crimson_wallpaper.as_deref(), Some(r"C:\Legacy\wall.png"));
+        assert_eq!(old.crimson_wallpaper_dim, 36.0);
+
+        let prefs = super::LocalPrefs {
+            crimson_wallpaper: Some(r"C:\Wallpapers\crimson.png".into()),
+            crimson_wallpaper_dim: 42.0,
+            ..Default::default()
+        };
+        let encoded = serde_json::to_string(&prefs).unwrap();
+        assert!(encoded.contains("crimson_wallpaper"));
+        assert!(!encoded.contains("chillax_wallpaper"));
+        let restored: super::LocalPrefs = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(restored.crimson_wallpaper, prefs.crimson_wallpaper);
+        assert_eq!(restored.crimson_wallpaper_dim, 42.0);
     }
 
     #[test]
