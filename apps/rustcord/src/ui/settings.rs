@@ -2466,7 +2466,7 @@ impl RustCord {
         }
 
         section(ui, t, 1, "UI Themes");
-        note(ui, t, "Changes the look and feel of all of RustCord. Your colour theme stays as it is.");
+        note(ui, t, "Changes RustCord’s native layout, surface palette and background. It does not change your Discord account theme settings.");
         let no_glass = self.see_through_unavailable();
         let glass = super::ui_theme::GlassSettings { transparency: &mut self.prefs.glass_transparency, unfocused: &mut self.prefs.glass_unfocused, unavailable: no_glass };
         let picked = super::ui_theme::picker(ui, t, self.prefs.ui_theme, glass);
@@ -2482,6 +2482,56 @@ impl RustCord {
         if picked.transparency_done || picked.unfocused_changed {
             self.save_prefs();
         }
+        if self.prefs.ui_theme == super::ui_theme::UiTheme::Crimson {
+            ui.add_space(12.0);
+            subheading(ui, t, "Crimson Wallpaper");
+            note(ui, t, "Choose a local image for Crimson's background, or keep the built-in red-charcoal gradient. Images are kept on this device.");
+            let mut wallpaper_error: Option<String> = None;
+            ui.horizontal(|ui| {
+                if ui.button("Choose wallpaper").clicked() {
+                    let selected = rfd::FileDialog::new()
+                        .set_title("Choose a Crimson wallpaper")
+                        .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                        .pick_file();
+                    if let Some(path) = selected {
+                        match super::ui_theme::load_crimson_wallpaper(ui.ctx(), &path) {
+                            Ok(()) => {
+                                self.prefs.crimson_wallpaper = Some(path.to_string_lossy().into_owned());
+                                self.save_prefs();
+                                self.apply_theme();
+                            }
+                            Err(error) => wallpaper_error = Some(error),
+                        }
+                    }
+                }
+                if self.prefs.crimson_wallpaper.is_some() && ui.button("Remove wallpaper").clicked() {
+                    super::ui_theme::clear_crimson_wallpaper(ui.ctx());
+                    self.prefs.crimson_wallpaper = None;
+                    self.save_prefs();
+                    self.apply_theme();
+                }
+            });
+            if let Some(path) = self.prefs.crimson_wallpaper.as_deref() {
+                let file_name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or("selected image");
+                let status = if super::ui_theme::has_crimson_wallpaper(ui.ctx(), Some(path)) {
+                    format!("Wallpaper: {file_name}")
+                } else {
+                    format!("Saved wallpaper couldn't be loaded: {file_name}")
+                };
+                ui.label(RichText::new(status).size(12.0).color(t.text_muted));
+            } else {
+                ui.label(RichText::new("No wallpaper selected.").size(12.0).color(t.text_muted));
+            }
+            if let Some(error) = wallpaper_error {
+                ui.label(RichText::new(error).size(12.0).color(t.danger));
+            }
+            let dim = ui.add(Slider::new(&mut self.prefs.crimson_wallpaper_dim, 0.0..=80.0).text("Dim background").suffix("%"));
+            if dim.drag_stopped() || (dim.changed() && !dim.dragged()) {
+                self.save_prefs();
+            }
+            note(ui, t, "The image is cropped to fill the window. Larger files are downscaled before being uploaded to the GPU.");
+        }
+
         if no_glass {
             ui.add_space(8.0);
             note(ui, t, "The see-through window needs Windows 11 22H2 or later, so here the panels stay opaque.");

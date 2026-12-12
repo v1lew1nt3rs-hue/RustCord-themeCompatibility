@@ -3717,18 +3717,85 @@ impl RustCord {
             self.theme = Theme::from_palette(&base, &report.palette);
             self.theme_report = Some(report);
         }
+        crate::ui::ui_theme::set_current(self.prefs.ui_theme);
+        // Crimson paints a native gradient or the user's local wallpaper
+        // inside RustCord's own window. Its translucent panels never request
+        // the macOS UI theme's Windows system backdrop.
+        let crimson = self.prefs.ui_theme == crate::ui::ui_theme::UiTheme::Crimson;
+        if crimson {
+            crate::ui::ui_theme::ensure_crimson_wallpaper(&self.ctx, self.prefs.crimson_wallpaper.as_deref());
+        } else {
+            // Release the decoded image when leaving Crimson; its path stays
+            // in prefs so choosing Crimson again can restore it.
+            crate::ui::ui_theme::clear_crimson_wallpaper(&self.ctx);
+        }
+        self.theme.glass = self.see_through || crimson;
+        self.theme.glass_clear = if crimson { 0.40 } else { (self.prefs.glass_transparency / 100.0).clamp(0.0, 1.0) };
+        if self.prefs.ui_theme == crate::ui::ui_theme::UiTheme::Crimson {
+            // Native equivalents of the upstream theme's core dark- and light-mode
+            // tokens. Transparent CSS surfaces use the layered surface
+            // painter over Crimson's built-in or user-selected backdrop.
+            use eframe::egui::Color32 as C;
+            self.theme.accent = C::from_rgb(251, 84, 84); // --accentcolorV2
+            self.theme.bg_selected = C::from_rgba_unmultiplied(251, 84, 84, 35);
+            self.theme.text_link = C::from_rgb(255, 112, 112);
+
+            if self.theme.light {
+                self.theme.bg_primary = C::from_rgb(242, 242, 242);
+                self.theme.bg_secondary = C::from_rgb(209, 209, 209); // --sidebar-colour
+                self.theme.bg_secondary_alt = C::from_rgb(209, 209, 209);
+                self.theme.bg_tertiary = C::WHITE; // --window-colour
+                self.theme.bg_floating = C::from_rgb(223, 223, 223); // --themelightsettingsmodalbackground
+                self.theme.input_bg = C::from_rgb(209, 209, 209);
+                self.theme.surface_high = C::from_rgb(223, 223, 223);
+                self.theme.border_subtle = C::from_rgb(184, 184, 184);
+                self.theme.bg_hover = C::from_rgba_unmultiplied(255, 255, 255, 14);
+                self.theme.bg_message_hover = C::from_rgba_unmultiplied(255, 255, 255, 14);
+                self.theme.header_primary = C::BLACK; // --header-primary
+                self.theme.header_secondary = C::from_rgb(63, 63, 63); // --header-secondary
+                self.theme.text_normal = C::from_rgb(48, 48, 48); // --text-normal
+                self.theme.text_muted = C::from_rgb(51, 51, 51); // --text-muted
+                self.theme.channel_default = C::from_rgb(88, 91, 94); // --channels-default
+                self.theme.interactive_normal = C::from_rgb(58, 58, 58); // --interactive-normal
+                self.theme.interactive_hover = C::from_rgb(51, 51, 51); // --interactive-hover
+                self.theme.interactive_active = C::BLACK; // --interactive-active
+                self.theme.interactive_muted = C::from_rgb(79, 84, 92); // --interactive-muted
+            } else {
+                self.theme.bg_primary = C::from_rgb(18, 18, 18);
+                self.theme.bg_secondary = C::from_rgb(36, 36, 36); // --sidebar-colour
+                self.theme.bg_secondary_alt = C::from_rgb(36, 36, 36);
+                self.theme.bg_tertiary = C::BLACK; // --window-colour: #0009
+                self.theme.bg_floating = C::from_rgb(51, 49, 53); // --themedarksettingsmodalbackground
+                self.theme.input_bg = C::from_rgb(36, 36, 36);
+                self.theme.surface_high = C::from_rgb(51, 49, 53);
+                self.theme.border_subtle = C::from_rgb(64, 64, 64);
+                self.theme.bg_hover = C::from_rgba_unmultiplied(255, 255, 255, 14); // rgba(..., .055)
+                self.theme.bg_message_hover = C::from_rgba_unmultiplied(255, 255, 255, 14);
+                self.theme.header_primary = C::WHITE; // --header-primary
+                self.theme.header_secondary = C::from_rgb(185, 187, 190); // --header-secondary
+                self.theme.text_normal = C::from_rgb(220, 221, 222); // --text-normal
+                self.theme.text_muted = C::from_rgb(157, 157, 157); // --text-muted
+                self.theme.channel_default = C::from_rgb(142, 146, 151); // --channels-default
+                self.theme.interactive_normal = C::from_rgb(185, 187, 190); // --interactive-normal
+                self.theme.interactive_hover = C::from_rgb(220, 221, 222); // --interactive-hover
+                self.theme.interactive_active = C::WHITE; // --interactive-active
+                self.theme.interactive_muted = C::from_rgb(79, 84, 92); // --interactive-muted
+            }
+        }
+        // Apply accessibility saturation after the Crimson palette mapping,
+        // so the selected UI theme still respects the user's accessibility setting.
         if self.prefs.saturation < 0.995 {
             self.theme = self.theme.clone().saturated(self.prefs.saturation);
         }
-        crate::ui::ui_theme::set_current(self.prefs.ui_theme);
-        self.theme.glass = self.see_through;
-        self.theme.glass_clear = (self.prefs.glass_transparency / 100.0).clamp(0.0, 1.0);
         if if self.prefs.contrast_sync { crate::tray::system_high_contrast() } else { self.prefs.high_contrast } {
             self.theme = self.theme.clone().high_contrast();
         }
         self.theme.apply(&self.ctx);
         // The font it names, if any (#45).
-        let fonts = self.theme_report.as_ref().map(|r| r.fonts.clone()).unwrap_or_default();
+        let mut fonts = self.theme_report.as_ref().map(|r| r.fonts.clone()).unwrap_or_default();
+        if self.prefs.ui_theme == crate::ui::ui_theme::UiTheme::Crimson {
+            fonts.text = vec!["Poppins".into()];
+        }
         crate::style::use_theme_fonts(&self.ctx, &fonts);
     }
 
@@ -4737,7 +4804,11 @@ impl eframe::App for RustCord {
             crate::ui::paint_theme_surface(ctx, &ctx.layer_painter(egui::LayerId::background()), ctx.screen_rect(), 0.0, crate::ui::surface::FRAME, &t);
         }
         if self.theme.glass {
-            crate::ui::ui_theme::dev_wallpaper(ctx);
+            if self.prefs.ui_theme == crate::ui::ui_theme::UiTheme::Crimson {
+                crate::ui::ui_theme::paint_crimson_backdrop(ctx, self.prefs.crimson_wallpaper_dim);
+            } else {
+                crate::ui::ui_theme::dev_wallpaper(ctx);
+            }
         }
         self.autoscroll.before_ui(ctx);
         self.title_bar(ctx);

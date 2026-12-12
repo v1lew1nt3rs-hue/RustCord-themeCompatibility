@@ -45,8 +45,8 @@ pub struct Theme {
     pub overlays: Overlays,
     /// Discord's light theme (light Nitro presets).
     pub light: bool,
-    /// The macOS UI theme's see-through window is on: surfaces are
-    /// translucent over the system's backdrop (see `backdrop.rs`).
+    /// Surfaces are translucent over something painted behind the UI:
+    /// the macOS system backdrop, or Crimson's native gradient/local wallpaper.
     pub glass: bool,
     /// How see-through the glass is, 0 (solid) to 1.
     pub glass_clear: f32,
@@ -474,7 +474,7 @@ impl Theme {
     }
 
     /// Whether surfaces are laid over something drawn behind them: a client
-    /// theme's gradient, or the see-through window.
+    /// theme's gradient, a system backdrop, or Crimson's native backdrop.
     pub fn layered(&self) -> bool {
         self.gradient.is_some() || self.glass
     }

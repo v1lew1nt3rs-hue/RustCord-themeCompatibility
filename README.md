@@ -107,6 +107,7 @@ RustCord into Applications. One app for Apple Silicon and Intel Macs, macOS 11 o
 - 🪶 **Light:** one native process, idling around 50 MB of RAM in the background and well under 1% CPU.
 - 🚀 **Fast:** your servers are on screen about a third of a second after you start it.
 - 🎨 **Looks like Discord:** Discord's layout, icons, font, colours, Nitro gradient themes and menus, rebuilt natively.
+- 🪄 **UI themes:** Classic, macOS translucency, and Crimson — a red-accented style with optional local wallpaper.
 - 🎙️ **Voice, video and Go Live:** calls with noise suppression and echo cancellation, camera, screen sharing up to 60 fps, soundboard.
 - 🧩 **Rencord:** a built-in mod system with ports of popular Vencord plugins, plus Vencord/BetterDiscord themes.
 - 🔒 **Private:** no telemetry, no tracking calls, your token stays in your system's credential store.
@@ -371,7 +372,7 @@ native hooks at the same points instead, and popular plugins are ported to them 
 
 | Plugin | Vencord equivalent | What it does |
 | --- | --- | --- |
-| MessageLogger | MessageLogger | Keeps deleted messages (red text or overlay) and shows edit history. Ignore lists for users, channels and servers. |
+| MessageLogger | MessageLogger | Keeps deleted messages (red text or overlay) and shows edit history. Ignore lists for users, channels and servers; off by default. |
 | ClearURLs | ClearURLs | Strips tracking parameters (`utm_*`, `fbclid`, `si`, Amazon `/ref=`, …) from links before they're sent. Custom rules supported. |
 | MessageSelect | (none) | Hold Ctrl + Shift to select several messages at once. |
 | SilentTyping | SilentTyping | Others don't see "is typing…" from you. |
@@ -398,12 +399,18 @@ native hooks at the same points instead, and popular plugins are ported to them 
 | NoPendingCount | NoPendingCount | No count badges for incoming friend requests and message requests (each can be kept). |
 
 Plugins are switched on and configured in **⚙ → Rencord Plugins**. A plugin that crashes is
-turned off instead of taking RustCord down.
+turned off instead of taking RustCord down. MessageLogger (deleted-message/edit-history retention)
+and AlwaysTrust (skipping external-link warnings) are opt-in by default.
 
 **Themes:** ⚙ → **Themes** takes a Vencord/BetterDiscord theme URL or a local `.css` file, plus
 QuickCSS. Rencord resolves the theme's CSS variables and maps its colours onto RustCord. The font
 a theme names (`font-family` on `*`, `body` or `:root`, or `--font-primary` / `--font-code`) is
 used when it's installed on the PC; layout rules and background images don't carry over.
+
+The separate **Settings → Appearance → UI Themes** picker changes the native layout. **Crimson**
+uses red accents, rounded controls and a built-in red-charcoal gradient, with an optional local
+wallpaper. The wallpaper stays on this device; choose a PNG, JPEG or WebP up to 20 MB and 16
+megapixels.
 
 <details>
 <summary><b>Writing a plugin</b></summary>

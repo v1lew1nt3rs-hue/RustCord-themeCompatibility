@@ -18,23 +18,27 @@ pub enum UiTheme {
     #[default]
     Classic,
     MacOs,
+    /// Crimson red-accented controls, without importing Discord CSS.
+    Crimson,
 }
 
 impl UiTheme {
     /// In the order Settings shows them.
-    pub const ALL: [UiTheme; 2] = [UiTheme::Classic, UiTheme::MacOs];
+    pub const ALL: [UiTheme; 3] = [UiTheme::Classic, UiTheme::MacOs, UiTheme::Crimson];
 
     /// The name saved in prefs.json.
     fn key(self) -> &'static str {
         match self {
             UiTheme::Classic => "classic",
             UiTheme::MacOs => "macos",
+            UiTheme::Crimson => "crimson",
         }
     }
 
     fn from_key(key: &str) -> Self {
         match key {
             "macos" => UiTheme::MacOs,
+            "crimson" | "chillax" => UiTheme::Crimson,
             _ => UiTheme::Classic,
         }
     }
@@ -44,6 +48,7 @@ impl UiTheme {
         match self {
             UiTheme::Classic => crate::i18n::tr("Classic").to_string(),
             UiTheme::MacOs => "macOS".to_string(),
+            UiTheme::Crimson => "Crimson".to_string(),
         }
     }
 
@@ -51,6 +56,7 @@ impl UiTheme {
         match self {
             UiTheme::Classic => "Discord's own look.",
             UiTheme::MacOs => "A see-through window, pill-shaped controls and a server list that magnifies like the Dock.",
+            UiTheme::Crimson => "A rounded interface with red accents and optional wallpaper.",
         }
     }
 
@@ -61,7 +67,7 @@ impl UiTheme {
 
     /// Buttons, list rows and fields are rounder (the chat excepted).
     pub fn pills(self) -> bool {
-        self == UiTheme::MacOs
+        matches!(self, UiTheme::MacOs | UiTheme::Crimson)
     }
 
     /// The window is see-through where the system can blur what's behind it.
@@ -91,6 +97,7 @@ static CURRENT: AtomicU8 = AtomicU8::new(0);
 pub fn current() -> UiTheme {
     match CURRENT.load(Ordering::Relaxed) {
         1 => UiTheme::MacOs,
+        2 => UiTheme::Crimson,
         _ => UiTheme::Classic,
     }
 }
@@ -99,11 +106,13 @@ pub fn set_current(theme: UiTheme) {
     CURRENT.store(theme as u8, Ordering::Relaxed);
 }
 
-/// The corners of a control with `short` as its short side under a pill
-/// theme: a third of it (a 32 px row gets 11 px), never less round than it
-/// was (`was`), at most a full pill.
-fn soft_corner(short: f32, was: f32) -> f32 {
-    (short / 3.0).max(was).min(short / 2.0)
+/// The corners of a control with `short` as its short side: one-third
+/// for macOS and a full pill for Crimson, never less round than `was`.
+fn soft_corner(theme: UiTheme, short: f32, was: f32) -> f32 {
+    // Crimson's filled buttons use a 45 px radius: make native controls
+    // fully pill-shaped. macOS keeps its softer one-third corner treatment.
+    let preferred = if theme == UiTheme::Crimson { short / 2.0 } else { short / 3.0 };
+    preferred.max(was).min(short / 2.0)
 }
 
 /// The short side up to which a rounded box counts as a control (a button,
@@ -165,7 +174,7 @@ fn pill(shape: &mut egui::Shape, clip: Rect, keep: &[Rect]) {
             if keep.iter().any(|k| k.contains_rect(seen)) {
                 return;
             }
-            r.rounding = egui::Rounding::same(soft_corner(short, c.nw));
+            r.rounding = egui::Rounding::same(soft_corner(current(), short, c.nw));
         }
         _ => {}
     }
@@ -278,15 +287,18 @@ fn card(ui: &mut Ui, t: &Theme, theme: UiTheme, selected: bool, preview: egui::V
 /// The size of the theme pictures, in pixels (a 1300 × 800 window).
 const PICTURE: egui::Vec2 = vec2(640.0, 394.0);
 
-/// The theme's picture: RustCord with a blank account (`RUSTCORD_DEMO_BLANK`)
-/// in the Dark theme, a 1300 × 800 window captured and scaled down; the
-/// see-through one over a wallpaper (`RUSTCORD_DEV_WALLPAPER`), as a
-/// capture never shows the system's blur. A card of another shape crops it
-/// on the right or at the bottom, never the server list.
+/// The theme's picture. Classic and macOS use captured RustCord windows;
+/// Crimson is drawn natively so its preview reflects the native palette and
+/// rounded controls rather than showing a misleading Classic screenshot.
 fn paint_picture(ui: &Ui, theme: UiTheme, window: Rect) {
+    if theme == UiTheme::Crimson {
+        paint_crimson_preview(ui, window);
+        return;
+    }
     let (uri, bytes): (&str, &'static [u8]) = match theme {
         UiTheme::Classic => ("bytes://ui-theme-classic.webp", include_bytes!("../../assets/ui-themes/classic.webp")),
         UiTheme::MacOs => ("bytes://ui-theme-macos.webp", include_bytes!("../../assets/ui-themes/macos.webp")),
+        UiTheme::Crimson => unreachable!("Crimson has its own native preview"),
     };
     let (picture, shown) = (PICTURE.x / PICTURE.y, window.width() / window.height().max(1.0));
     let uv = if shown < picture { vec2(shown / picture, 1.0) } else { vec2(1.0, picture / shown) };
@@ -294,6 +306,143 @@ fn paint_picture(ui: &Ui, theme: UiTheme, window: Rect) {
         .uv(Rect::from_min_size(egui::Pos2::ZERO, uv))
         .rounding(6.0)
         .paint_at(ui, window);
+}
+
+/// A compact, deliberately non-interactive mock of RustCord's native layout.
+/// It gives the Crimson card its own look without shipping a fake screenshot.
+fn paint_crimson_preview(ui: &Ui, window: Rect) {
+    if window.width() < 80.0 || window.height() < 50.0 {
+        return;
+    }
+
+    let p = ui.painter().with_clip_rect(window);
+    let bg = Color32::from_rgb(18, 18, 18);
+    let rail = Color32::from_rgb(36, 36, 36);
+    let panel = Color32::from_rgb(36, 36, 36);
+    let raised = Color32::from_rgb(51, 49, 53);
+    let border = Color32::from_rgb(78, 78, 82);
+    let red = Color32::from_rgb(251, 84, 84);
+    let muted = Color32::from_rgb(157, 157, 157);
+    let text = Color32::from_rgb(220, 221, 222);
+    let soft_text = Color32::from_rgb(185, 187, 190);
+
+    let w = window.width();
+    let h = window.height();
+    let server_w = w * 0.105;
+    let channel_w = w * 0.255;
+    let chat_left = window.left() + server_w + channel_w;
+    let header_h = h * 0.145;
+    let message_left = chat_left + w * 0.035;
+
+    p.rect_filled(window, 6.0, bg);
+    p.rect_filled(Rect::from_min_max(window.min, pos2(window.left() + server_w, window.bottom())), 0.0, rail);
+    p.rect_filled(Rect::from_min_max(pos2(window.left() + server_w, window.top()), pos2(chat_left, window.bottom())), 0.0, panel);
+    p.rect_filled(Rect::from_min_max(pos2(chat_left, window.top()), pos2(window.right(), window.top() + header_h)), 0.0, panel);
+    p.line_segment([pos2(chat_left, window.top()), pos2(chat_left, window.bottom())], Stroke::new(0.7, border));
+    p.line_segment([pos2(chat_left, window.top() + header_h), pos2(window.right(), window.top() + header_h)], Stroke::new(0.7, border));
+
+    // Server rail: one active red server among muted round icons.
+    let server_r = (server_w * 0.29).max(3.0);
+    for i in 0..6 {
+        let center = pos2(window.left() + server_w * 0.5, window.top() + h * (0.14 + i as f32 * 0.145));
+        let color = if i == 1 { red } else { Color32::from_rgb(64, 64, 64) };
+        p.circle_filled(center, server_r, color);
+        if i == 1 {
+            p.circle_stroke(center, server_r + 1.5, Stroke::new(1.0, Color32::WHITE));
+        }
+    }
+    p.rect_filled(
+        Rect::from_min_max(pos2(window.left() + server_w * 0.22, window.top() + h * 0.045), pos2(window.left() + server_w * 0.78, window.top() + h * 0.055)),
+        2.0,
+        red,
+    );
+
+    // Channel column.
+    p.text(
+        pos2(window.left() + server_w + channel_w * 0.12, window.top() + h * 0.095),
+        Align2::LEFT_CENTER,
+        "CRIMSON",
+        egui::FontId::proportional((h * 0.052).max(7.0)),
+        text,
+    );
+    p.line_segment(
+        [pos2(window.left() + server_w + 5.0, window.top() + header_h), pos2(chat_left - 5.0, window.top() + header_h)],
+        Stroke::new(0.7, border),
+    );
+    let channel_names = ["general", "announcements", "memes", "screenshots", "voice lounge"];
+    for (i, name) in channel_names.iter().enumerate() {
+        let y = window.top() + header_h + h * (0.12 + i as f32 * 0.105);
+        if i == 0 {
+            let row = Rect::from_min_size(
+                pos2(window.left() + server_w + 5.0, y - h * 0.045),
+                vec2(channel_w - 10.0, h * 0.09),
+            );
+            p.rect_filled(row, 4.0, Color32::from_rgba_unmultiplied(251, 84, 84, 34));
+        }
+        p.text(
+            pos2(window.left() + server_w + channel_w * 0.16, y),
+            Align2::LEFT_CENTER,
+            format!("# {name}"),
+            egui::FontId::proportional((h * 0.043).max(6.0)),
+            if i == 0 { Color32::from_rgb(255, 116, 116) } else { muted },
+        );
+    }
+
+    // Chat header and a few abstract message groups.
+    p.text(
+        pos2(chat_left + w * 0.035, window.top() + header_h * 0.5),
+        Align2::LEFT_CENTER,
+        "#  general",
+        egui::FontId::proportional((h * 0.058).max(8.0)),
+        text,
+    );
+    p.circle_filled(pos2(window.right() - w * 0.055, window.top() + header_h * 0.5), (h * 0.022).max(2.0), red);
+
+    let rows = [
+        (0.235, Color32::from_rgb(111, 143, 202), "Nova", 0.56, 0.39),
+        (0.425, Color32::from_rgb(188, 123, 158), "Mika", 0.72, 0.48),
+        (0.625, Color32::from_rgb(115, 166, 139), "You", 0.47, 0.31),
+    ];
+    for (fraction, avatar, name, line_a, line_b) in rows {
+        let y = window.top() + h * fraction;
+        let radius = (h * 0.038).max(3.0);
+        p.circle_filled(pos2(message_left + radius, y), radius, avatar);
+        p.text(
+            pos2(message_left + radius * 2.5, y - h * 0.025),
+            Align2::LEFT_CENTER,
+            name,
+            egui::FontId::proportional((h * 0.047).max(6.5)),
+            text,
+        );
+        let line_y = y + h * 0.035;
+        p.rect_filled(
+            Rect::from_min_size(pos2(message_left + radius * 2.5, line_y), vec2(w * line_a * 0.58, (h * 0.018).max(2.0))),
+            2.0,
+            soft_text,
+        );
+        p.rect_filled(
+            Rect::from_min_size(pos2(message_left + radius * 2.5, line_y + h * 0.035), vec2(w * line_b * 0.58, (h * 0.016).max(2.0))),
+            2.0,
+            muted,
+        );
+    }
+
+    // Message composer, separated from the chat by a red-accented focus edge.
+    let input = Rect::from_min_max(
+        pos2(chat_left + w * 0.025, window.bottom() - h * 0.145),
+        pos2(window.right() - w * 0.025, window.bottom() - h * 0.045),
+    );
+    p.rect_filled(input, 5.0, raised);
+    p.rect_stroke(input, 5.0, Stroke::new(0.8, border));
+    p.text(
+        pos2(input.left() + w * 0.025, input.center().y),
+        Align2::LEFT_CENTER,
+        "Message #general",
+        egui::FontId::proportional((h * 0.043).max(6.0)),
+        muted,
+    );
+    p.circle_filled(pos2(input.right() - w * 0.035, input.center().y), (h * 0.022).max(2.0), red);
+    p.rect_stroke(window, 6.0, Stroke::new(0.8, border));
 }
 
 fn popover_id(cog: &egui::Response) -> egui::Id {
@@ -361,6 +510,162 @@ fn glass_popover(ui: &Ui, t: &Theme, cog: &egui::Response, glass: &mut GlassSett
     }
 }
 
+const CRIMSON_WALLPAPER_MAX_BYTES: u64 = 20 * 1024 * 1024;
+const CRIMSON_WALLPAPER_MAX_PIXELS: u64 = 16 * 1024 * 1024;
+const CRIMSON_WALLPAPER_MAX_WIDTH: u32 = 3840;
+const CRIMSON_WALLPAPER_MAX_HEIGHT: u32 = 2160;
+
+/// The decoded Crimson wallpaper, cached against its file identity.
+#[derive(Clone)]
+struct CachedCrimsonWallpaper {
+    path: String,
+    byte_len: u64,
+    modified: Option<std::time::SystemTime>,
+    texture: egui::TextureHandle,
+}
+
+/// egui cache key for the selected Crimson wallpaper.
+fn crimson_wallpaper_id() -> egui::Id {
+    egui::Id::new("crimson_wallpaper_texture")
+}
+
+/// Decode a user-selected local image once and keep its GPU texture with the
+/// egui context. The file and decoded dimensions are bounded before upload.
+pub fn load_crimson_wallpaper(ctx: &egui::Context, path: &std::path::Path) -> Result<(), String> {
+    let metadata = std::fs::metadata(path).map_err(|e| format!("Couldn't read that image: {e}"))?;
+    if !metadata.is_file() {
+        return Err("Choose an image file.".into());
+    }
+    if metadata.len() > CRIMSON_WALLPAPER_MAX_BYTES {
+        return Err("The wallpaper file must be 20 MB or smaller.".into());
+    }
+
+    let (width, height) = image::image_dimensions(path).map_err(|e| format!("Couldn't read the image dimensions: {e}"))?;
+    let pixels = u64::from(width) * u64::from(height);
+    if width == 0 || height == 0 || pixels > CRIMSON_WALLPAPER_MAX_PIXELS {
+        return Err("The wallpaper must be no larger than 16 megapixels.".into());
+    }
+
+    let decoded = image::open(path).map_err(|e| format!("Couldn't decode that image: {e}"))?;
+    // Bound GPU memory even for large but otherwise acceptable photographs.
+    let rgba = decoded.thumbnail(CRIMSON_WALLPAPER_MAX_WIDTH, CRIMSON_WALLPAPER_MAX_HEIGHT).to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+    let texture = ctx.load_texture("crimson-wallpaper", pixels, egui::TextureOptions::LINEAR);
+    let saved_path = path.to_string_lossy().into_owned();
+    let modified = metadata.modified().ok();
+    let cached = CachedCrimsonWallpaper { path: saved_path, byte_len: metadata.len(), modified, texture };
+    ctx.data_mut(|d| d.insert_temp(crimson_wallpaper_id(), cached));
+    Ok(())
+}
+
+/// Load the saved wallpaper at startup (or after a preference file was
+/// edited). Returns true only when a usable texture is cached.
+pub fn ensure_crimson_wallpaper(ctx: &egui::Context, path: Option<&str>) -> bool {
+    let Some(path) = path else {
+        clear_crimson_wallpaper(ctx);
+        return false;
+    };
+    let metadata = match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() && metadata.len() <= CRIMSON_WALLPAPER_MAX_BYTES => metadata,
+        _ => {
+            clear_crimson_wallpaper(ctx);
+            return false;
+        }
+    };
+    let modified = metadata.modified().ok();
+    if ctx.data(|d| d.get_temp::<CachedCrimsonWallpaper>(crimson_wallpaper_id()))
+        .is_some_and(|cached| cached.path == path && cached.byte_len == metadata.len() && cached.modified == modified)
+    {
+        return true;
+    }
+    match load_crimson_wallpaper(ctx, std::path::Path::new(path)) {
+        Ok(()) => true,
+        Err(_) => {
+            clear_crimson_wallpaper(ctx);
+            false
+        }
+    }
+}
+
+/// Whether the saved path currently has a decoded texture in this window.
+pub fn has_crimson_wallpaper(ctx: &egui::Context, path: Option<&str>) -> bool {
+    ensure_crimson_wallpaper(ctx, path)
+}
+
+/// Forget the current wallpaper texture. The user-selected file itself is
+/// never changed or deleted.
+pub fn clear_crimson_wallpaper(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        d.remove_temp::<CachedCrimsonWallpaper>(crimson_wallpaper_id());
+    });
+}
+
+/// Paint the selected image behind the native panels, preserving its aspect
+/// ratio and centring the crop. The panel transparency is handled by the
+/// native surface renderer; this overlay only controls image dimming.
+pub fn paint_crimson_backdrop(ctx: &egui::Context, dim: f32) {
+    let rect = ctx.screen_rect();
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let painter = ctx.layer_painter(egui::LayerId::background());
+    if let Some(cached) = ctx.data(|d| d.get_temp::<CachedCrimsonWallpaper>(crimson_wallpaper_id())) {
+        let texture = &cached.texture;
+        let size = texture.size_vec2();
+        if size.x > 0.0 && size.y > 0.0 {
+            let image_aspect = size.x / size.y;
+            let view_aspect = rect.width() / rect.height();
+            let uv = if view_aspect < image_aspect {
+                let visible = view_aspect / image_aspect;
+                Rect::from_min_max(pos2((1.0 - visible) * 0.5, 0.0), pos2((1.0 + visible) * 0.5, 1.0))
+            } else {
+                let visible = image_aspect / view_aspect;
+                Rect::from_min_max(pos2(0.0, (1.0 - visible) * 0.5), pos2(1.0, (1.0 + visible) * 0.5))
+            };
+            painter.image(texture.id(), rect, uv, Color32::WHITE);
+        } else {
+            paint_crimson_gradient(&painter, rect);
+        }
+    } else {
+        paint_crimson_gradient(&painter, rect);
+    }
+
+    let alpha = (dim.clamp(0.0, 80.0) * 2.55).round() as u8;
+    if alpha > 0 {
+        painter.rect_filled(rect, 0.0, Color32::from_black_alpha(alpha));
+    }
+}
+
+/// An original, built-in Crimson backdrop for users who haven't selected a
+/// local image. A small interpolated mesh gives a soft red-charcoal glow
+/// without bundling the upstream remote wallpaper or any third-party artwork.
+fn paint_crimson_gradient(painter: &egui::Painter, rect: Rect) {
+    let colors = [
+        [Color32::from_rgb(15, 17, 24), Color32::from_rgb(39, 19, 26), Color32::from_rgb(20, 18, 27)],
+        [Color32::from_rgb(23, 18, 27), Color32::from_rgb(73, 32, 42), Color32::from_rgb(41, 21, 29)],
+        [Color32::from_rgb(16, 21, 28), Color32::from_rgb(36, 23, 34), Color32::from_rgb(17, 18, 24)],
+    ];
+    let mut mesh = egui::Mesh::default();
+    for (y, row) in colors.iter().enumerate() {
+        for (x, color) in row.iter().enumerate() {
+            let at = pos2(rect.left() + rect.width() * x as f32 * 0.5, rect.top() + rect.height() * y as f32 * 0.5);
+            mesh.colored_vertex(at, *color);
+        }
+    }
+    for y in 0..2u32 {
+        for x in 0..2u32 {
+            let top_left = y * 3 + x;
+            let top_right = top_left + 1;
+            let bottom_left = top_left + 3;
+            let bottom_right = bottom_left + 1;
+            mesh.add_triangle(top_left, top_right, bottom_left);
+            mesh.add_triangle(top_right, bottom_right, bottom_left);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 /// Dev aid (`RUSTCORD_DEV_WALLPAPER=1`): a soft wallpaper of four colours
 /// behind the see-through window, which a window capture then shows (the
 /// system's blur never reaches one). For the UI Themes picture.
@@ -383,4 +688,106 @@ pub fn dev_wallpaper(ctx: &egui::Context) {
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(1, 3, 2);
     ctx.layer_painter(egui::LayerId::background()).add(egui::Shape::mesh(mesh));
+}
+
+
+#[cfg(test)]
+mod crimson_tests {
+    use super::*;
+
+    #[test]
+    fn crimson_theme_is_persisted_and_restored() {
+        assert_eq!(UiTheme::Crimson.key(), "crimson");
+        assert_eq!(UiTheme::from_key("crimson"), UiTheme::Crimson);
+        assert_eq!(UiTheme::from_key("chillax"), UiTheme::Crimson, "legacy preference keys remain readable");
+        let encoded = serde_json::to_string(&UiTheme::Crimson).unwrap();
+        assert_eq!(encoded, "\"crimson\"");
+        assert_eq!(serde_json::from_str::<UiTheme>(&encoded).unwrap(), UiTheme::Crimson);
+        assert_eq!(serde_json::from_str::<UiTheme>(r#""chillax""#).unwrap(), UiTheme::Crimson);
+    }
+
+    #[test]
+    fn crimson_uses_pills_without_enabling_glass_or_dock() {
+        assert!(UiTheme::Crimson.pills());
+        assert!(!UiTheme::Crimson.see_through());
+        assert!(!UiTheme::Crimson.dock());
+    }
+
+    #[test]
+    fn crimson_controls_are_rounder_than_the_macos_control_pass() {
+        assert_eq!(soft_corner(UiTheme::Crimson, 36.0, 0.0), 18.0);
+        assert_eq!(soft_corner(UiTheme::MacOs, 36.0, 0.0), 12.0);
+        assert_eq!(soft_corner(UiTheme::Crimson, 36.0, 15.0), 18.0);
+    }
+
+    #[test]
+    fn crimson_uses_a_native_gradient_when_no_wallpaper_is_selected() {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| paint_crimson_backdrop(ctx, 28.0));
+    }
+
+    #[test]
+    fn crimson_wallpaper_roundtrips_through_the_texture_cache() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("rustcord-crimson-wallpaper-{}-{nonce}.png", std::process::id()));
+        image::RgbaImage::from_pixel(8, 4, image::Rgba([32, 64, 128, 255])).save(&path).unwrap();
+
+        let ctx = egui::Context::default();
+        assert!(load_crimson_wallpaper(&ctx, &path).is_ok());
+        let saved = path.to_string_lossy().into_owned();
+        assert!(has_crimson_wallpaper(&ctx, Some(&saved)));
+
+        paint_crimson_backdrop(&ctx, 28.0);
+        clear_crimson_wallpaper(&ctx);
+        assert!(!has_crimson_wallpaper(&ctx, Some(&saved)));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_missing_saved_crimson_wallpaper_drops_the_stale_texture() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("rustcord-crimson-stale-{}-{nonce}.png", std::process::id()));
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([12, 24, 36, 255])).save(&path).unwrap();
+
+        let ctx = egui::Context::default();
+        load_crimson_wallpaper(&ctx, &path).unwrap();
+        let saved = path.to_string_lossy().into_owned();
+        assert!(has_crimson_wallpaper(&ctx, Some(&saved)));
+
+        std::fs::remove_file(&path).unwrap();
+        assert!(!ensure_crimson_wallpaper(&ctx, Some(&saved)));
+        assert!(!has_crimson_wallpaper(&ctx, Some(&saved)));
+    }
+
+    #[test]
+    fn crimson_wallpaper_rejects_oversized_files_before_decoding() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("rustcord-crimson-oversize-{}-{nonce}.png", std::process::id()));
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(20 * 1024 * 1024 + 1).unwrap();
+
+        let ctx = egui::Context::default();
+        let error = load_crimson_wallpaper(&ctx, &path).unwrap_err();
+        std::fs::remove_file(path).unwrap();
+        assert!(error.contains("20 MB"));
+    }
+
+    #[test]
+    fn crimson_is_available_in_the_appearance_picker() {
+        assert!(UiTheme::ALL.contains(&UiTheme::Crimson));
+        assert_eq!(UiTheme::Crimson.name(), "Crimson");
+    }
 }
